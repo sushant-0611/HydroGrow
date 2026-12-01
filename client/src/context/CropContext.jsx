@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -550,6 +551,41 @@ export function CropProvider({
   };
 
   // ===================================================
+  // REFRESH FROM BACKEND
+  // Keeps per-crop growth (schedule + photo
+  // verification) in sync with the server.
+  // ===================================================
+
+  const refreshFarmCrops = useCallback(async () => {
+    try {
+      const data = await api.get("/farm");
+
+      if (!Array.isArray(data.crops)) {
+        return;
+      }
+
+      setSelectedCrops(
+        (current) => {
+          const byId = new Map(
+            data.crops.map((item) => [item.id, item])
+          );
+
+          /* Keep the locally added crops the server does
+             not know about (offline / pending) at the end. */
+
+          const localOnly = current.filter(
+            (item) => !byId.has(item.id)
+          );
+
+          return [...data.crops, ...localOnly];
+        }
+      );
+    } catch {
+      // backend offline — keep current crop state
+    }
+  }, []);
+
+  // ===================================================
   // UPDATE FARM CROP
   // ===================================================
 
@@ -807,6 +843,8 @@ export function CropProvider({
     selectActiveCrop,
 
     updateFarmCrop,
+
+    refreshFarmCrops,
 
     // -----------------------------------------------
     // DEVICE

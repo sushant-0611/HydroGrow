@@ -5,6 +5,7 @@ const GrowthRecord = require("../models/GrowthRecord");
 const thresholdService = require("./thresholdService");
 const alertService = require("./alertService");
 const automationService = require("./automationService");
+const growthService = require("./growthService");
 
 const GROWTH_STAGE_NAMES = [
   "Seedling",
@@ -50,6 +51,18 @@ const findFarmCropForDevice = async (userId, deviceId) => {
   const userCrop = await UserCrop.findOne(query).sort({ updatedAt: -1 });
 
   return userCrop || null;
+};
+
+const findFarmCropByKey = async (userId, cropKey) => {
+  if (!userId || !cropKey) {
+    return null;
+  }
+
+  return UserCrop.findOne({
+    userId,
+    cropKey: String(cropKey).trim(),
+    isActive: true,
+  });
 };
 
 /* =========================================================
@@ -160,7 +173,9 @@ const saveGrowthVerification = async ({ userId, deviceId, growth }) => {
 
   const stage = clampStage(growth.stage);
 
-  if (!cropKey || !stage) {
+  /* Only tomato and capsicum have a trained photo
+     classifier - never store a stage for other crops. */
+  if (!cropKey || !stage || !growthService.supportsPhotoVerification(cropKey)) {
     return null;
   }
 
@@ -181,6 +196,8 @@ const saveGrowthVerification = async ({ userId, deviceId, growth }) => {
      DEDUPE - the client posts every ~30s, so reuse
      the latest record while the stage is unchanged.
      --------------------------------------------- */
+  let record = null;
+
   if (
     latestRecord &&
     latestRecord.stage === stage &&
@@ -191,36 +208,59 @@ const saveGrowthVerification = async ({ userId, deviceId, growth }) => {
 
     await latestRecord.save();
 
-    return latestRecord;
+    record = latestRecord;
+  } else {
+    record = await GrowthRecord.create({
+      userId,
+
+      cropId: userCrop ? userCrop._id : null,
+
+      deviceId,
+
+      cropKey,
+
+      cropName: growth.cropName || (userCrop ? userCrop.name : ""),
+
+      stage,
+
+      stageName: growth.stageName || GROWTH_STAGE_NAMES[stage - 1],
+
+      confidence,
+
+      expectedStage,
+
+      expectedStageName,
+
+      dayNumber,
+
+      status: growthStatusFor(stage, expectedStage),
+
+      source: growth.source || "PHOTO_ANALYSIS",
+    });
   }
 
-  return GrowthRecord.create({
-    userId,
+  /* The verified stage is the crop's live growth state -
+     keep the farm crop record in sync so every client
+     view sees the same photo-verified stage. */
+  if (userCrop && record) {
+    userCrop.growth = growthService.buildCropGrowth({
+      plantingDate: userCrop.plantingDate,
 
-    cropId: userCrop ? userCrop._id : null,
+      growthCycle: userCrop.growthCycle,
 
-    deviceId,
+      harvestStart: userCrop.harvestStart,
 
-    cropKey,
+      cropKey: userCrop.cropKey,
 
-    cropName: growth.cropName || (userCrop ? userCrop.name : ""),
+      verification: record,
+    });
 
-    stage,
+    userCrop.markModified("growth");
 
-    stageName: growth.stageName || GROWTH_STAGE_NAMES[stage - 1],
+    await userCrop.save();
+  }
 
-    confidence,
-
-    expectedStage,
-
-    expectedStageName,
-
-    dayNumber,
-
-    status: growthStatusFor(stage, expectedStage),
-
-    source: growth.source || "PHOTO_ANALYSIS",
-  });
+  return record;
 };
 
 const saveReading = async ({ payload, userId = null }) => {
@@ -232,7 +272,12 @@ const saveReading = async ({ payload, userId = null }) => {
 
   const sensors = normalizeSensors(payload.sensors || payload);
 
-  const userCrop = await findFarmCropForDevice(userId, deviceId);
+  /* Bind the reading to the crop the grower is viewing when
+     the client supplies it; otherwise fall back to the device
+     binding. cropKey is only honoured for authenticated users. */
+  const userCrop =
+    (await findFarmCropByKey(userId, payload.cropKey)) ||
+    (await findFarmCropForDevice(userId, deviceId));
 
   let requirements = null;
 
@@ -254,6 +299,8 @@ const saveReading = async ({ payload, userId = null }) => {
     deviceId,
 
     cropId: userCrop ? userCrop.cropRef : null,
+
+    cropKey: userCrop ? userCrop.cropKey : "",
 
     cropName: userCrop ? userCrop.name : payload.cropName || "",
 
@@ -286,6 +333,32 @@ const saveReading = async ({ payload, userId = null }) => {
     };
 
     userCrop.markModified("device");
+
+    /* Refresh the crop's own growth state. Photo-verified
+       crops keep their latest verified stage; every other
+       crop follows its planting-date schedule. */
+    let verification = null;
+
+    if (growthService.supportsPhotoVerification(userCrop.cropKey)) {
+      verification = await GrowthRecord.findOne({
+        userId: userCrop.userId,
+        cropKey: userCrop.cropKey,
+      }).sort({ verifiedAt: -1 });
+    }
+
+    userCrop.growth = growthService.buildCropGrowth({
+      plantingDate: userCrop.plantingDate,
+
+      growthCycle: userCrop.growthCycle,
+
+      harvestStart: userCrop.harvestStart,
+
+      cropKey: userCrop.cropKey,
+
+      verification,
+    });
+
+    userCrop.markModified("growth");
 
     await userCrop.save();
 
@@ -355,14 +428,25 @@ const getLatestReading = async (deviceId) => {
   return reading;
 };
 
-const getHistory = async ({ deviceId, hours = 24, limit = 500 }) => {
+const getHistory = async ({
+  deviceId,
+  hours = 24,
+  limit = 500,
+  cropKey = "",
+}) => {
   const since = new Date(Date.now() - Number(hours) * 60 * 60 * 1000);
 
-  return SensorReading.find({
+  const query = {
     deviceId,
 
     timestamp: { $gte: since },
-  })
+  };
+
+  if (cropKey) {
+    query.cropKey = String(cropKey).trim();
+  }
+
+  return SensorReading.find(query)
     .sort({ timestamp: -1 })
     .limit(Number(limit) || 500);
 };

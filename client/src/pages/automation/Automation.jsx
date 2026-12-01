@@ -6,6 +6,8 @@ import { useCrop } from "../../context/CropContext";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 import { getCropById } from "../../data/cropData";
+import { parseRequirementRange } from "../../utils/requirementRange";
+import SelectedCrops from "../../components/SelectedCrops";
 
 import "../../assets/styles/automation.css";
 
@@ -144,31 +146,7 @@ const ACTION_LABELS = {
    ========================================================= */
 
 function parseRange(value) {
-  if (value === undefined || value === null) {
-    return null;
-  }
-
-  const numbers = String(value)
-    .replace(/,/g, "")
-    .match(/-?\d+(?:\.\d+)?/g);
-
-  if (!numbers || numbers.length === 0) {
-    return null;
-  }
-
-  if (numbers.length === 1) {
-    const number = Number(numbers[0]);
-
-    return {
-      min: number,
-      max: number,
-    };
-  }
-
-  return {
-    min: Number(numbers[0]),
-    max: Number(numbers[1]),
-  };
+  return parseRequirementRange(value);
 }
 
 function getRequirement(rule, crop) {
@@ -788,62 +766,11 @@ function Automation() {
         </div>
 
         {selectedCrops?.length > 0 ? (
-          <div className="automation-crop-selector">
-
-            {selectedCrops.map((farmCrop) => {
-              const crop =
-                getCropById(
-                  farmCrop.cropId ||
-                  farmCrop.id
-                ) || farmCrop;
-
-              const cropId =
-                farmCrop.cropId ||
-                farmCrop.id;
-
-              const isActive =
-                activeCropId === cropId ||
-                activeCrop?.cropId === cropId ||
-                activeCrop?.id === cropId;
-
-              return (
-                <button
-                  type="button"
-                  key={cropId}
-                  className={`automation-crop-chip ${
-                    isActive ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    selectActiveCrop(cropId)
-                  }
-                >
-                  <span className="automation-crop-chip-image">
-                    {crop?.images?.[0] ||
-                    crop?.image ? (
-                      <img
-                        src={
-                          crop?.images?.[0] ||
-                          crop?.image
-                        }
-                        alt={crop?.name || "Crop"}
-                      />
-                    ) : (
-                      <i className="bi bi-flower1"></i>
-                    )}
-                  </span>
-
-                  <span>
-                    {crop?.name || "Crop"}
-                  </span>
-
-                  {isActive && (
-                    <i className="bi bi-check-circle-fill"></i>
-                  )}
-                </button>
-              );
-            })}
-
-          </div>
+          <SelectedCrops
+            crops={selectedCrops}
+            activeCropId={activeCropId}
+            onSelect={selectActiveCrop}
+          />
         ) : (
           <div className="automation-no-crop">
             <div className="automation-no-crop-icon">

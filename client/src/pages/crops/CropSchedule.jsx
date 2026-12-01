@@ -13,6 +13,9 @@ import {
 
 import "../../assets/styles/crop-schedule.css";
 
+const stripDaySuffix = (value) =>
+  String(value ?? "").replace(/\s*days?$/i, "");
+
 
 function CropSchedule() {
   const { cropId } = useParams();
@@ -273,13 +276,13 @@ function CropSchedule() {
               <SummaryItem
                 icon="bi-clock"
                 label="Growth Cycle"
-                value={`${crop.growthCycle} days`}
+                value={`${stripDaySuffix(crop.growthCycle)} days`}
               />
 
               <SummaryItem
                 icon="bi-calendar-check"
                 label="Harvest Start"
-                value={`Day ${crop.harvestStart}`}
+                value={`Day ${stripDaySuffix(crop.harvestStart)}`}
               />
 
               <SummaryItem
@@ -334,7 +337,7 @@ function CropSchedule() {
               number="01"
               icon="bi-seedling"
               title="Growth Cycle"
-              value={`${crop.growthCycle} days`}
+              value={`${stripDaySuffix(crop.growthCycle)} days`}
               description="Expected overall crop growth cycle according to the dataset."
             />
 
@@ -344,7 +347,7 @@ function CropSchedule() {
               number="02"
               icon="bi-calendar-event"
               title="Harvest Start"
-              value={`Day ${crop.harvestStart}`}
+              value={`Day ${stripDaySuffix(crop.harvestStart)}`}
               description="Approximate period when harvesting can begin."
             />
 
@@ -541,7 +544,10 @@ function CropSchedule() {
 
                     <strong>
                       {result.requiredRange || "N/A"}
-                      {result.unit
+                      {result.unit &&
+                      !String(
+                        result.requiredRange ?? ""
+                      ).includes(result.unit)
                         ? ` ${result.unit}`
                         : ""}
                     </strong>
@@ -707,14 +713,14 @@ function CropSchedule() {
               <div>
                 <span>Harvest Start</span>
                 <strong>
-                  Day {crop.harvestStart}
+                  Day {stripDaySuffix(crop.harvestStart)}
                 </strong>
               </div>
 
               <div>
                 <span>Growth Cycle</span>
                 <strong>
-                  {crop.growthCycle} days
+                  {stripDaySuffix(crop.growthCycle)} days
                 </strong>
               </div>
 

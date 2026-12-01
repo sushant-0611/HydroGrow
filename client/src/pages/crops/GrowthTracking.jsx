@@ -13,6 +13,10 @@ import {
 
 import "../../assets/styles/growth-tracking.css";
 
+const stripDaySuffix = (value) =>
+  String(value ?? "").replace(/\s*days?$/i, "");
+
+
 
 // =====================================================
 // STORAGE KEY
@@ -700,14 +704,14 @@ function GrowthTracking() {
               <div>
                 <span>Growth Cycle</span>
                 <strong>
-                  {crop.growthCycle} days
+                  {stripDaySuffix(crop.growthCycle)} days
                 </strong>
               </div>
 
               <div>
                 <span>Harvest Start</span>
                 <strong>
-                  Day {crop.harvestStart}
+                  Day {stripDaySuffix(crop.harvestStart)}
                 </strong>
               </div>
 
@@ -1149,7 +1153,7 @@ function GrowthTracking() {
               <div>
                 <span>Growth Cycle</span>
                 <strong>
-                  {crop.growthCycle} days
+                  {stripDaySuffix(crop.growthCycle)} days
                 </strong>
               </div>
 
@@ -1255,7 +1259,10 @@ function GrowthTracking() {
 
                       <strong>
                         {result.requiredRange || "N/A"}
-                        {result.unit
+                        {result.unit &&
+                        !String(
+                          result.requiredRange ?? ""
+                        ).includes(result.unit)
                           ? ` ${result.unit}`
                           : ""}
                       </strong>

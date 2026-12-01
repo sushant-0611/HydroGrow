@@ -22,8 +22,18 @@ const SENSOR_UNITS = {
   ppfd: " µmol/m²/s",
 };
 
-const parseRange = (value) => {
-  if (value === null || value === undefined || value === "") {
+/* Values not carried by crop knowledge-base profiles are
+   checked against these safe hydroponic bands, so every
+   device parameter (not just pH/EC/temp/humidity/light)
+   participates in status and alert evaluation. */
+const FALLBACK_RANGES = {
+  moisture: { min: 55, max: 85 },
+  nitrogen: { min: 80, max: 160 },
+  phosphorus: { min: 30, max: 80 },
+  potassium: { min: 120, max: 220 },
+};
+
+const parseRange = (value) => {  if (value === null || value === undefined || value === "") {
     return null;
   }
 
@@ -97,8 +107,17 @@ const evaluateSensor = (sensor, value, range) => {
 const evaluateReading = (sensors, requirements) => {
   const findings = [];
 
-  for (const [sensor, rawRange] of Object.entries(requirements || {})) {
-    const range = parseRange(rawRange);
+  const merged = {
+    ...FALLBACK_RANGES,
+    ...(requirements || {}),
+  };
+
+  for (const [sensor, rawRange] of Object.entries(merged)) {
+    const range =
+      parseRange(rawRange) ||
+      (FALLBACK_RANGES[sensor]
+        ? parseRange(FALLBACK_RANGES[sensor])
+        : null);
 
     if (!range) {
       continue;

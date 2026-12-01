@@ -15,6 +15,8 @@ export const setSession = (token, user) => {
   try {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(user));
+    document.cookie = `hydrogrow_token=${token}; path=/; max-age=604800; SameSite=Lax`;
+    document.cookie = `hydrogrow_user=${encodeURIComponent(JSON.stringify(user))}; path=/; max-age=604800; SameSite=Lax`;
   } catch {
     // storage unavailable
   }
@@ -24,6 +26,8 @@ export const clearSession = () => {
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    document.cookie = "hydrogrow_token=; path=/; max-age=0";
+    document.cookie = "hydrogrow_user=; path=/; max-age=0";
   } catch {
     // storage unavailable
   }

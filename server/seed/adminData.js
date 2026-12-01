@@ -69,6 +69,14 @@ const mapCropItem = (item) => {
       humidity: humidityRange || { min: 45, max: 80 },
 
       ppfd: ppfdRange || { min: 150, max: 250 },
+
+      nitrogen: { min: 80, max: 160 },
+
+      phosphorus: { min: 30, max: 80 },
+
+      potassium: { min: 120, max: 220 },
+
+      moisture: { min: 55, max: 85 },
     },
 
     photoperiod: item.photoperiod || "",

@@ -22,6 +22,13 @@ const sensorReadingSchema = new mongoose.Schema(
       default: null,
     },
 
+    cropKey: {
+      type: String,
+      default: "",
+      trim: true,
+      index: true,
+    },
+
     cropName: {
       type: String,
       default: "",

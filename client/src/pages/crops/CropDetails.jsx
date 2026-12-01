@@ -1070,6 +1070,9 @@ function CropDetails() {
                     <strong>
                       {item.value}
                       {item.unit &&
+                        !String(item.value).includes(
+                          item.unit
+                        ) &&
                         ` ${item.unit}`}
                     </strong>
 

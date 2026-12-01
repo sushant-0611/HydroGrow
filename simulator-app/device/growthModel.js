@@ -42,6 +42,27 @@ export const CROP_PROFILES = {
   },
 };
 
+export function getCropProfile(cropKey) {
+  if (!cropKey) return { key: "unknown", name: "Unknown", cropId: "HG000", cycleDays: 90 };
+  const lower = String(cropKey).toLowerCase();
+  if (CROP_PROFILES[lower]) {
+    return CROP_PROFILES[lower];
+  }
+  // Also check by cropId (e.g. HG012)
+  for (const profile of Object.values(CROP_PROFILES)) {
+    if (profile.cropId.toLowerCase() === lower || profile.key.toLowerCase() === lower) {
+      return profile;
+    }
+  }
+  return {
+    key: lower,
+    name: cropKey.charAt(0).toUpperCase() + cropKey.slice(1),
+    cropId: cropKey,
+    cycleDays: 90,
+    fruitColor: "#28a745",
+  };
+}
+
 /* Trained reference fingerprints — see growthFeatures.js */
 export const GROWTH_MODEL = {
   version: 1,

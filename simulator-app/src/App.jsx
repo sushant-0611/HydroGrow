@@ -203,8 +203,8 @@ const STATUS_RANGES = {
   },
 
   ppfd: {
-    healthy: [300, 600],
-    critical: [200, 800],
+    healthy: [150, 300],
+    critical: [100, 400],
   },
 };
 
@@ -380,15 +380,15 @@ function formatUptime(elapsedMs) {
 
 function App() {
   const [sensors, setSensors] = useState({
-    ph: 6.2,
-    ec: 1.8,
-    temperature: 25,
+    ph: 6.1,
+    ec: 1.4,
+    temperature: 22,
     humidity: 65,
     moisture: 72,
     nitrogen: 120,
     phosphorus: 50,
     potassium: 180,
-    ppfd: 450,
+    ppfd: 200,
   });
 
   const [overrides, setOverrides] = useState({});
@@ -411,6 +411,12 @@ function App() {
   const [now, setNow] = useState(Date.now());
 
   const [growth, setGrowth] = useState(null);
+
+  const [linkedCrop, setLinkedCrop] = useState(null);
+
+  const [farmCrops, setFarmCrops] = useState([]);
+
+  const [previewCode, setPreviewCode] = useState(null);
 
   const [growthHistory, setGrowthHistory] = useState(
     []
@@ -601,6 +607,10 @@ function App() {
         if (!cancelled) {
           setGrowth(data.growth || null);
 
+          setLinkedCrop(data.linkedCrop || null);
+
+          setFarmCrops(data.farmCrops || []);
+
           setGrowthHistory(data.history || []);
         }
       } catch {
@@ -623,6 +633,20 @@ function App() {
       clearInterval(timer);
     };
   }, []);
+
+  /* A crop change (dashboard sync or manual pick) makes the
+     previous photo verification stale. */
+  useEffect(() => {
+    setAnalysis(null);
+
+    setAnalysisError(null);
+  }, [growth?.crop]);
+
+  /* When the grower selects a different crop on the dashboard,
+     the simulator follows that selection again. */
+  useEffect(() => {
+    setPreviewCode(null);
+  }, [linkedCrop?.code]);
 
   /* =======================================================
      CLOCK (UPTIME)
@@ -772,10 +796,73 @@ function App() {
             label: "UNREACHABLE",
           };
 
+  /* =======================================================
+     VIRTUAL CROP FARM STATE
+     ======================================================= */
+
+  const previewCrop = previewCode
+    ? farmCrops.find(
+        (crop) => crop.code === previewCode
+      ) || null
+    : null;
+
+  const previewMatch = previewCrop
+    ? FARM_CROPS.find(
+        (crop) => crop.cropId === previewCrop.code
+      ) || null
+    : null;
+
+  const heroCrop = previewCrop
+    ? {
+        code: previewCrop.code,
+        name: previewCrop.name,
+        scientificName:
+          previewCrop.scientificName,
+        farmUnit: previewCrop.farmUnit,
+        plantCount: previewCrop.plantCount,
+        status: previewCrop.status,
+        dayNumber: previewCrop.day,
+        image: previewCrop.image,
+        supported: Boolean(previewMatch),
+        key: previewMatch?.key || "",
+        isPreview:
+          previewCrop.code !== linkedCrop?.code,
+      }
+    : linkedCrop
+      ? { ...linkedCrop, isPreview: false }
+      : null;
+
+  const selectedCropCode = previewCrop
+    ? previewCrop.code
+    : linkedCrop?.code || "";
+
+  const farmStageCrop = heroCrop
+    ? heroCrop.supported
+      ? heroCrop.key
+      : ""
+    : growth?.crop || "";
+
+  const detectedStage = farmStageCrop
+    ? analysis?.analysis?.stage ||
+      growth?.stage ||
+      null
+    : null;
+
+  const expectedStage = farmStageCrop
+    ? growth?.expectedStage || null
+    : null;
+
+  const farmUnavailable = Boolean(
+    heroCrop && !heroCrop.supported
+  );
+
   const payloadPreview = {
     deviceId: "HYDROGROW-SIM-001",
 
-    crop: growth?.cropName || "Not selected",
+    crop:
+      heroCrop?.name ||
+      growth?.cropName ||
+      "Not selected",
 
     timestamp:
       deviceInfo.lastTickAt ||
@@ -830,6 +917,26 @@ function App() {
       setAnalysisError(
         "Could not reach the device to select the crop."
       );
+    }
+  };
+
+  /* Dashboard crop boxes: tapping a crop shows its full
+     information below (supported crops also load stages). */
+  const selectCropBox = (crop) => {
+    const match = FARM_CROPS.find(
+      (item) => item.cropId === crop.code
+    );
+
+    setPreviewCode(
+      crop.code === linkedCrop?.code
+        ? null
+        : crop.code
+    );
+
+    setAnalysisError(null);
+
+    if (match && growth?.crop !== match.key) {
+      selectFarmCrop(match.key);
     }
   };
 
@@ -1008,7 +1115,10 @@ function App() {
 
             <p>
               Device HYDROGROW-SIM-001 ·
-              Crop {growth?.cropName || "not selected"}.
+              Crop{" "}
+              {linkedCrop?.name ||
+                growth?.cropName ||
+                "not selected"}.
               This unit runs on
               its own port and streams live
               readings to HydroGrow.
@@ -1055,6 +1165,254 @@ function App() {
           </div>
 
         </div>
+
+        {/* =====================================================
+            DASHBOARD CROP SELECTION
+        ===================================================== */}
+
+        <section className="crop-picker-section">
+
+          <div className="crop-picker-head">
+
+            <div>
+
+              <span className="eyebrow">
+                HYDROGROW DASHBOARD · MY FARM
+              </span>
+
+              <h2>
+                <i className="bi bi-flower1 crop-picker-icon"></i>
+                {" "}Crop selected by the grower
+              </h2>
+
+              <p>
+                The same crop boxes the user sees on
+                the HydroGrow dashboard. The ticked
+                crop is the one this unit is
+                following — tap any crop to see its
+                full information below.
+              </p>
+
+            </div>
+
+            <span className="crop-picker-sync">
+              <i
+                className={`bi ${
+                  linkedCrop
+                    ? "bi-link-45deg"
+                    : "bi-hourglass-split"
+                }`}
+              ></i>
+              {" "}
+              {linkedCrop
+                ? "Following the dashboard"
+                : "Waiting for the dashboard"}
+            </span>
+
+          </div>
+
+          <div className="crop-box-grid">
+
+            {farmCrops.length === 0 ? (
+              <div className="crop-box-empty">
+                <i className="bi bi-hourglass-split"></i>
+                {" "}Waiting for the grower to open
+                the HydroGrow dashboard…
+              </div>
+            ) : (
+              farmCrops.map((crop) => {
+                const isSelected =
+                  selectedCropCode === crop.code;
+
+                const isSupported = Boolean(
+                  FARM_CROPS.find(
+                    (item) =>
+                      item.cropId === crop.code
+                  )
+                );
+
+                return (
+                  <button
+                    key={crop.code || crop.id}
+                    type="button"
+                    className={`crop-box ${
+                      isSelected ? "selected" : ""
+                    } ${
+                      isSupported ? "" : "unsupported"
+                    }`}
+                    onClick={() => selectCropBox(crop)}
+                  >
+
+                    <span className="crop-box-image">
+                      {crop.image ? (
+                        <img
+                          src={crop.image}
+                          alt={crop.name}
+                          onError={(event) => {
+                            event.currentTarget.style.display =
+                              "none";
+                          }}
+                        />
+                      ) : (
+                        <i className="bi bi-flower1"></i>
+                      )}
+                    </span>
+
+                    <span className="crop-box-info">
+                      <strong>{crop.name}</strong>
+
+                      <small>
+                        {crop.plantCount || 0} plants
+                      </small>
+                    </span>
+
+                    {isSelected && (
+                      <span className="crop-box-check">
+                        <i className="bi bi-check-lg"></i>
+                      </span>
+                    )}
+
+                  </button>
+                );
+              })
+            )}
+
+          </div>
+
+          {/* ACTIVE CROP INFORMATION */}
+
+          <div
+            className={`farm-active ${
+              heroCrop
+                ? heroCrop.supported
+                  ? "supported"
+                  : "unsupported"
+                : "idle"
+            }`}
+          >
+
+            <div className="farm-active-image">
+              {heroCrop?.image ? (
+                <img
+                  src={heroCrop.image}
+                  alt={heroCrop.name}
+                />
+              ) : farmStageCrop ? (
+                <img
+                  src={`/stages/${farmStageCrop}/stage-3.png`}
+                  alt={heroCrop?.name}
+                />
+              ) : (
+                <i
+                  className={`bi ${
+                    heroCrop
+                      ? "bi-slash-circle"
+                      : "bi-flower1"
+                  }`}
+                ></i>
+              )}
+            </div>
+
+            <div className="farm-active-info">
+
+              <span className="farm-active-label">
+                {heroCrop?.isPreview
+                  ? "CROP PREVIEW · FROM HYDROGROW DASHBOARD"
+                  : "ACTIVE CROP · FROM HYDROGROW DASHBOARD"}
+              </span>
+
+              {heroCrop ? (
+                <>
+                  <h3>
+                    {heroCrop.name}
+
+                    {heroCrop.code && (
+                      <span className="farm-link-code">
+                        {heroCrop.code}
+                      </span>
+                    )}
+                  </h3>
+
+                  {heroCrop.scientificName && (
+                    <p>{heroCrop.scientificName}</p>
+                  )}
+
+                  <div className="farm-active-meta">
+                    {heroCrop.farmUnit && (
+                      <span>
+                        <i className="bi bi-building"></i>
+                        {" "}{heroCrop.farmUnit}
+                      </span>
+                    )}
+
+                    {heroCrop.plantCount > 0 && (
+                      <span>
+                        <i className="bi bi-flower1"></i>
+                        {" "}{heroCrop.plantCount} plants
+                      </span>
+                    )}
+
+                    {heroCrop.dayNumber > 0 && (
+                      <span>
+                        <i className="bi bi-calendar3"></i>
+                        {" "}Day {heroCrop.dayNumber}
+                      </span>
+                    )}
+
+                    {heroCrop.status && (
+                      <span
+                        className={`farm-active-status ${
+                          heroCrop.status
+                        }`}
+                      >
+                        <i className="bi bi-dot"></i>
+                        {" "}{heroCrop.status}
+                      </span>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h3>Waiting for the dashboard</h3>
+
+                  <p>
+                    Select a crop on the HydroGrow
+                    user dashboard — this unit picks
+                    it up automatically.
+                  </p>
+                </>
+              )}
+
+              <small className="farm-active-note">
+                {heroCrop
+                  ? heroCrop.supported
+                    ? heroCrop.isPreview
+                      ? `Previewing this crop — the dashboard currently has ${
+                          linkedCrop?.name ||
+                          "another crop"
+                        }.`
+                      : "This is the same crop the grower has selected in HydroGrow."
+                    : heroCrop.isPreview
+                      ? `${heroCrop.name} is not supported on this unit — only Tomato and Capsicum models are available.`
+                      : "Selected on the dashboard, but this unit only has Tomato and Capsicum models."
+                  : "No crop selection received yet."}
+              </small>
+
+            </div>
+
+            <span className="farm-link-badge">
+              {heroCrop
+                ? heroCrop.supported
+                  ? heroCrop.isPreview
+                    ? "PREVIEW"
+                    : "SYNCED"
+                  : "UNAVAILABLE"
+                : "WAITING"}
+            </span>
+
+          </div>
+
+        </section>
 
         {/* =====================================================
             TRANSMISSION SETTINGS
@@ -1497,258 +1855,258 @@ function App() {
               </h2>
 
               <p>
-                Select the crop growing on this
-                unit, then drop a photo of the
-                plant. HydroGrow matches it
-                against the trained growth-stage
-                model and reports the actual
-                stage — the My Farm animation
-                updates from this verification.
+                This unit follows the crop selected
+                on the HydroGrow user dashboard. See
+                all five growth stages at a glance,
+                drop a photo of the plant and
+                HydroGrow tells you which stage it
+                is actually in.
               </p>
 
             </div>
 
           </div>
 
-          <div className="farm-grid">
+          {/* 5 GROWTH STAGES */}
 
-            {/* CROP SELECTION */}
+          <div className="farm-stages-head">
+            <span className="info-label">
+              Growth stages on this unit
+            </span>
 
-            <div className="farm-card farm-crop-picker">
+            {farmStageCrop && growth?.crop && (
+              <span className="farm-day-chip">
+                <i className="bi bi-calendar3"></i>
+                {" "}Day {growth.dayNumber} of{" "}
+                {growth.cycleDays} · expects{" "}
+                {growth.expectedStageName}
+              </span>
+            )}
+          </div>
 
-              <h3>
-                <i className="bi bi-1-circle-fill"></i>
-                {" "}Crop on this unit
-              </h3>
+          <div className="stage-strip">
 
-              <div className="farm-crop-options">
+            {STAGE_NAMES.map((name, index) => {
+              const stageNumber = index + 1;
 
-                {FARM_CROPS.map((crop) => (
-                  <button
-                    key={crop.key}
-                    type="button"
-                    className={`farm-crop-option ${
-                      growth?.crop === crop.key
-                        ? "selected"
-                        : ""
-                    }`}
-                    onClick={() =>
-                      selectFarmCrop(crop.key)
-                    }
-                  >
+              return (
+                <div
+                  key={name}
+                  className={`stage-card ${
+                    detectedStage === stageNumber
+                      ? "current"
+                      : ""
+                  } ${
+                    expectedStage === stageNumber &&
+                    detectedStage !== stageNumber
+                      ? "expected"
+                      : ""
+                  } ${
+                    farmStageCrop ? "" : "locked"
+                  }`}
+                >
 
+                  {farmStageCrop ? (
                     <img
-                      src={`/stages/${crop.key}/stage-5.png`}
-                      alt={crop.name}
+                      className="stage-photo"
+                      src={`/stages/${farmStageCrop}/stage-${stageNumber}.png`}
+                      alt={`${name} stage`}
                     />
+                  ) : (
+                    <div className="stage-locked">
+                      <i className="bi bi-lock-fill"></i>
+                    </div>
+                  )}
 
-                    <strong>
-                      {crop.name}
-                    </strong>
-
-                    <small>
-                      {crop.cropId} ·{" "}
-                      {growth?.crop === crop.key
-                        ? "selected"
-                        : "select"}
-                    </small>
-
-                  </button>
-                ))}
-
-              </div>
-
-              {growth?.crop ? (
-                <div className="farm-schedule">
-                  <i className="bi bi-calendar3"></i>
-
-                  <span>
-                    Day {growth.dayNumber} of{" "}
-                    {growth.cycleDays} · schedule
-                    expects{" "}
-                    <strong>
-                      {growth.expectedStageName}
-                    </strong>
+                  <span className="stage-number">
+                    Stage {stageNumber}
                   </span>
 
+                  <strong>{name}</strong>
+
+                  {detectedStage === stageNumber && (
+                    <span className="stage-tag current">
+                      DETECTED
+                    </span>
+                  )}
+
+                  {expectedStage === stageNumber &&
+                    detectedStage !== stageNumber && (
+                      <span className="stage-tag">
+                        EXPECTED
+                      </span>
+                    )}
+
                 </div>
-              ) : (
-                <div className="farm-schedule muted">
-                  <i className="bi bi-info-circle"></i>
+              );
+            })}
 
-                  <span>
-                    No crop selected yet.
-                  </span>
+          </div>
 
-                </div>
-              )}
+          {/* PHOTO DROP BOX */}
 
-            </div>
+          <div
+            className={`farm-dropzone ${
+              dragOver ? "drag-over" : ""
+            } ${farmUnavailable ? "disabled" : ""}`}
+            onDragOver={(event) => {
+              event.preventDefault();
 
-            {/* DROP ZONE */}
-
-            <div
-              className={`farm-card farm-dropzone ${
-                dragOver ? "drag-over" : ""
-              }`}
-              onDragOver={(event) => {
-                event.preventDefault();
-
+              if (!farmUnavailable) {
                 setDragOver(true);
-              }}
+              }
+            }}
 
-              onDragLeave={() => setDragOver(false)}
+            onDragLeave={() => setDragOver(false)}
 
-              onDrop={(event) => {
-                event.preventDefault();
+            onDrop={(event) => {
+              event.preventDefault();
 
-                setDragOver(false);
+              setDragOver(false);
 
+              if (!farmUnavailable) {
                 analyzePhoto(
                   event.dataTransfer.files?.[0]
                 );
+              }
+            }}
+          >
+
+            {farmUnavailable ? (
+              <div className="farm-drop-body">
+                <i className="bi bi-image-alt"></i>
+
+                <p>
+                  <strong>
+                    {heroCrop.name} is unavailable
+                  </strong>
+                  {" "}— photo analysis on this unit
+                  supports Tomato and Capsicum only.
+                </p>
+              </div>
+            ) : analyzing ? (
+              <div className="farm-drop-body">
+                <div
+                  className="spinner-border text-success"
+                  role="status"
+                >
+
+                  <span className="visually-hidden">
+                    Analyzing…
+                  </span>
+
+                </div>
+
+                <p>
+                  Analyzing photo against the
+                  trained model…
+                </p>
+
+              </div>
+            ) : (
+              <div className="farm-drop-body">
+
+                <i className="bi bi-cloud-arrow-up-fill"></i>
+
+                <p>
+                  Drop a crop photo here
+                  {heroCrop?.name
+                    ? ` (${heroCrop.name})`
+                    : ""}{" "}
+                  to check which stage it is in
+                </p>
+
+                <button
+                  type="button"
+                  className="farm-browse-btn"
+                  onClick={() =>
+                    photoInputRef.current?.click()
+                  }
+                >
+                  <i className="bi bi-images"></i>
+                  {" "}Browse photo
+                </button>
+
+              </div>
+            )}
+
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => {
+                analyzePhoto(
+                  event.target.files?.[0]
+                );
+
+                event.target.value = "";
               }}
-            >
-
-              <h3>
-                <i className="bi bi-2-circle-fill"></i>
-                {" "}Drop a crop photo
-              </h3>
-
-              {analyzing ? (
-                <div className="farm-drop-body">
-                  <div
-                    className="spinner-border text-success"
-                    role="status"
-                  >
-
-                    <span className="visually-hidden">
-                      Analyzing…
-                    </span>
-
-                  </div>
-
-                  <p>
-                    Analyzing photo against the
-                    trained model…
-                  </p>
-
-                </div>
-              ) : (
-                <div className="farm-drop-body">
-
-                  <i className="bi bi-cloud-arrow-up-fill"></i>
-
-                  <p>
-                    Drag &amp; drop the plant photo
-                    here, or
-                  </p>
-
-                  <button
-                    type="button"
-                    className="farm-browse-btn"
-                    onClick={() =>
-                      photoInputRef.current?.click()
-                    }
-                  >
-                    <i className="bi bi-images"></i>
-                    {" "}Browse photo
-                  </button>
-
-                </div>
-              )}
-
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(event) => {
-                  analyzePhoto(
-                    event.target.files?.[0]
-                  );
-
-                  event.target.value = "";
-                }}
-              />
-
-            </div>
-
-            {/* RESULT */}
-
-            <div className="farm-card farm-result">
-
-              <h3>
-                <i className="bi bi-3-circle-fill"></i>
-                {" "}Verification result
-              </h3>
-
-              {analysisError ? (
-                <div className="farm-error">
-                  <i className="bi bi-exclamation-triangle-fill"></i>
-
-                  {analysisError}
-                </div>
-              ) : analysis?.analysis ? (
-                <div className="farm-result-body">
-
-                  <img
-                    className="farm-result-photo"
-                    src={`/stages/${analysis.growth.crop}/stage-${analysis.analysis.stage}.png`}
-                    alt={`${analysis.analysis.stageName} reference`}
-                  />
-
-                  <div className="farm-result-meta">
-
-                    <span className="farm-stage-badge">
-                      <i className="bi bi-patch-check-fill"></i>
-                      {" "}
-                      {analysis.analysis.stageName} ·
-                      Stage {analysis.analysis.stage}
-                    </span>
-
-                    <strong className="farm-confidence">
-                      {analysis.analysis.confidence}%
-                      match
-                    </strong>
-
-                    <small>
-                      Closest reference:{" "}
-                      {analysis.analysis.stageName} (
-                      {Math.round(
-                        analysis.analysis.similarity *
-                          100
-                      )}
-                      % similar) · schedule expects{" "}
-                      {analysis.growth.expectedStageName}
-                      {analysis.growth.stage >
-                      analysis.growth.expectedStage
-                        ? " — ahead of schedule"
-                        : analysis.growth.stage <
-                          analysis.growth.expectedStage
-                        ? " — behind schedule"
-                        : " — on schedule"}
-                    </small>
-
-                  </div>
-
-                </div>
-              ) : (
-                <div className="farm-result-body empty">
-
-                  <i className="bi bi-magic"></i>
-
-                  <p>
-                    Drop a photo to see the
-                    detected growth stage.
-                  </p>
-
-                </div>
-              )}
-
-            </div>
+            />
 
           </div>
+
+          {/* COMPACT RESULT */}
+
+          {analysisError ? (
+            <div className="farm-result-line error">
+              <i className="bi bi-exclamation-triangle-fill"></i>
+
+              <span>{analysisError}</span>
+            </div>
+          ) : farmUnavailable ? (
+            <div className="farm-result-line muted">
+              <i className="bi bi-slash-circle"></i>
+
+              <span>
+                <strong>Unavailable</strong> — no
+                stage photos or analysis for{" "}
+                {heroCrop.name}.
+              </span>
+            </div>
+          ) : analysis?.analysis ? (
+            <div className="farm-result-line good">
+
+              <i className="bi bi-patch-check-fill"></i>
+
+              <span>
+                Detected{" "}
+                <strong className="result-stage">
+                  {analysis.analysis.stageName}
+                </strong>
+                {" "}· Stage {analysis.analysis.stage} of 5
+              </span>
+
+              <span className="result-confidence">
+                {analysis.analysis.confidence}% match
+              </span>
+
+              {analysis.growth?.expectedStageName && (
+                <small>
+                  schedule expects{" "}
+                  {analysis.growth.expectedStageName}
+                  {analysis.analysis.stage >
+                  analysis.growth.expectedStage
+                    ? " · ahead"
+                    : analysis.analysis.stage <
+                        analysis.growth.expectedStage
+                      ? " · behind"
+                      : " · on track"}
+                </small>
+              )}
+
+            </div>
+          ) : (
+            <div className="farm-result-line muted">
+              <i className="bi bi-magic"></i>
+
+              <span>
+                {growth?.crop
+                  ? "Drop a photo above — the detected stage will appear here."
+                  : "Select a crop on the dashboard to load its stage photos."}
+              </span>
+            </div>
+          )}
 
           {growthHistory.length > 0 && (
             <div className="farm-history">

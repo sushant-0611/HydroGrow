@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import { useCrop } from "../../context/CropContext";
@@ -6,6 +6,7 @@ import { useSensor } from "../../context/SensorContext";
 import { getCropById } from "../../data/cropData";
 import CropGrowthAnimation from "../../components/CropGrowthAnimation";
 import GrowthAnimation from "../../components/GrowthAnimation";
+import SelectedCrops from "../../components/SelectedCrops";
 
 import "../../assets/styles/my-farm.css";
 
@@ -21,8 +22,8 @@ function getDaysSince(date) {
   today.setHours(0, 0, 0, 0);
 
   return Math.max(
-    0,
-    Math.floor((today - start) / (1000 * 60 * 60 * 24))
+    1,
+    Math.floor((today - start) / (1000 * 60 * 60 * 24)) + 1
   );
 }
 
@@ -183,9 +184,10 @@ function MyFarm() {
     selectActiveCrop,
     updateFarmCrop,
     updateAutomation,
+    refreshFarmCrops,
   } = useCrop();
 
-  const { growthData } = useSensor();
+  const { growthData, sensorData, sensorStatus } = useSensor();
 
   const activeCropData = useMemo(() => {
     if (!activeCrop) return null;
@@ -284,6 +286,101 @@ function MyFarm() {
     ? FRUIT_COLORS[activeCrop.cropId] || null
     : null;
 
+  // Stage shown in the growth summary: the photo-verified
+  // stage for tomato/capsicum, otherwise the planting-date
+  // schedule estimate.
+
+  const displayStageName =
+    verification?.stageName || growthStage;
+
+  const growthSourceLabel = verification
+    ? "PHOTO VERIFIED"
+    : "PLANTING DATE";
+
+  /* Refresh per-crop growth from the server whenever the
+     device produces a new photo analysis, so every crop
+     keeps its own verified stage. */
+
+  const latestAnalysisAt = growthData?.analyzedAt || null;
+
+  useEffect(() => {
+    if (latestAnalysisAt) {
+      refreshFarmCrops();
+    }
+  }, [latestAnalysisAt, refreshFarmCrops]);
+
+  const sensorValue = (value, digits = 1) =>
+    Number.isFinite(Number(value))
+      ? Number(Number(value).toFixed(digits))
+      : "--";
+
+  const conditionSummary = (keys, format) => {
+    if (!sensorData) {
+      return { status: "no-data", text: "No Data" };
+    }
+
+    const statuses = keys
+      .map((key) => sensorStatus?.[key])
+      .filter(Boolean);
+
+    const status = statuses.includes("critical")
+      ? "critical"
+      : statuses.includes("warning")
+        ? "warning"
+        : statuses.length
+          ? "healthy"
+          : "no-data";
+
+    return { status, text: format(sensorData) };
+  };
+
+  const environment = conditionSummary(
+    ["temperature", "humidity", "ppfd"],
+    (data) =>
+      `${sensorValue(data.temperature)}°C · ${sensorValue(
+        data.humidity
+      )}% · ${sensorValue(data.ppfd, 0)} PPFD`
+  );
+
+  const nutrients = conditionSummary(
+    ["ec", "nitrogen", "phosphorus", "potassium"],
+    (data) =>
+      `EC ${sensorValue(data.ec, 2)} · NPK ${sensorValue(
+        data.nitrogen,
+        0
+      )}/${sensorValue(data.phosphorus, 0)}/${sensorValue(
+        data.potassium,
+        0
+      )}`
+  );
+
+  const water = conditionSummary(
+    ["moisture", "ph"],
+    (data) =>
+      `Level ${sensorValue(data.moisture)}% · pH ${sensorValue(
+        data.ph,
+        2
+      )}`
+  );
+
+  const alertSummary = activeCrop?.alerts || null;
+
+  const alerts = alertSummary
+    ? {
+        status:
+          alertSummary.criticalCount > 0
+            ? "critical"
+            : alertSummary.warningCount > 0
+              ? "warning"
+              : "healthy",
+
+        text:
+          alertSummary.activeCount > 0
+            ? `${alertSummary.activeCount} active · ${alertSummary.criticalCount} critical`
+            : "No active alerts",
+      }
+    : { status: "no-data", text: "No Data" };
+
   if (!selectedCrops.length) {
     return (
       <section className="my-farm-page">
@@ -368,67 +465,12 @@ function MyFarm() {
             </span>
           </div>
 
-          <div className="my-farm-crop-row">
-            {selectedCrops.map((farmCrop) => {
-              const crop = getCropById(farmCrop.cropId);
-
-              const isActive =
-                farmCrop.id === activeCrop?.id;
-
-              const cropImage =
-                crop?.images?.[0] ||
-                crop?.image ||
-                null;
-
-              return (
-                <button
-                  type="button"
-                  key={farmCrop.id}
-                  className={`my-farm-crop-card ${
-                    isActive ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    selectActiveCrop(farmCrop.id)
-                  }
-                >
-                  <div className="my-farm-crop-image">
-                    {cropImage ? (
-                      <img
-                        src={cropImage}
-                        alt={farmCrop.name}
-                      />
-                    ) : (
-                      <i className="bi bi-flower1"></i>
-                    )}
-                  </div>
-
-                  <div className="my-farm-crop-info">
-                    <strong>
-                      {farmCrop.name}
-                    </strong>
-
-                    <span>
-                      {farmCrop.farmUnit ||
-                        "Farm Unit"}
-                    </span>
-
-                    <small>
-                      {farmCrop.plantCount || 0} plants
-                    </small>
-                  </div>
-
-                  <span
-                    className={`farm-status-dot ${
-                      farmCrop.status || "no-data"
-                    }`}
-                    title={getStatusLabel(
-                      farmCrop.status
-                    )}
-                  ></span>
-                </button>
-              );
-            })}
-          </div>
+          <SelectedCrops
+            crops={selectedCrops}
+            activeCropId={activeCrop?.id}
+            onSelect={selectActiveCrop}
+            showAdd={false}
+          />
         </section>
 
         {activeCrop && activeCropData && (
@@ -522,7 +564,7 @@ function MyFarm() {
                 <div className="growth-summary">
                   <div>
                     <span>Current Stage</span>
-                    <strong>{growthStage}</strong>
+                    <strong>{displayStageName}</strong>
                   </div>
 
                   <div>
@@ -531,11 +573,8 @@ function MyFarm() {
                   </div>
 
                   <div>
-                    <span>Harvest Start</span>
-                    <strong>
-                      {activeCropData.harvestStart ||
-                        "Not available"}
-                    </strong>
+                    <span>Stage Source</span>
+                    <strong>{growthSourceLabel}</strong>
                   </div>
                 </div>
               </section>
@@ -558,8 +597,10 @@ function MyFarm() {
                       Environment
                     </span>
 
-                    <strong className="no-data-text">
-                      No Data
+                    <strong
+                      className={`${environment.status}-text`}
+                    >
+                      {environment.text}
                     </strong>
                   </div>
 
@@ -569,8 +610,10 @@ function MyFarm() {
                       Nutrients
                     </span>
 
-                    <strong className="no-data-text">
-                      No Data
+                    <strong
+                      className={`${nutrients.status}-text`}
+                    >
+                      {nutrients.text}
                     </strong>
                   </div>
 
@@ -580,8 +623,10 @@ function MyFarm() {
                       Water
                     </span>
 
-                    <strong className="no-data-text">
-                      No Data
+                    <strong
+                      className={`${water.status}-text`}
+                    >
+                      {water.text}
                     </strong>
                   </div>
 
@@ -591,8 +636,10 @@ function MyFarm() {
                       Alerts
                     </span>
 
-                    <strong className="no-data-text">
-                      No Data
+                    <strong
+                      className={`${alerts.status}-text`}
+                    >
+                      {alerts.text}
                     </strong>
                   </div>
                 </div>
@@ -601,9 +648,9 @@ function MyFarm() {
                   <i className="bi bi-info-circle"></i>
 
                   <span>
-                    Detailed live conditions are available
-                    in Monitoring when sensor readings are
-                    received for this crop.
+                    Live values stream from the device for
+                    this crop. Detailed charts are available
+                    in Monitoring.
                   </span>
                 </div>
               </section>

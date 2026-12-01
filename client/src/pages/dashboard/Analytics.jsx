@@ -13,6 +13,8 @@ import {
 import { useCrop } from "../../context/CropContext";
 import useSensor from "../../hooks/useSensor";
 import { getCropById } from "../../data/cropData";
+import { parseRequirementRange } from "../../utils/requirementRange";
+import SelectedCrops from "../../components/SelectedCrops";
 
 import "../../assets/styles/Analytics.css";
 
@@ -128,20 +130,9 @@ function parseRange(value) {
     return null;
   }
 
-  const matches = value.match(/-?\d+(?:\.\d+)?/g);
+  const range = parseRequirementRange(value);
 
-  if (!matches || matches.length < 2) {
-    return null;
-  }
-
-  const min = Number(matches[0]);
-  const max = Number(matches[1]);
-
-  if (!Number.isFinite(min) || !Number.isFinite(max)) {
-    return null;
-  }
-
-  return [min, max];
+  return range ? [range.min, range.max] : null;
 }
 
 function getCropRequirement(crop, parameter) {
@@ -585,61 +576,11 @@ export default function Analytics() {
         Selected Crops
       </div>
 
-      <div className="analytics-crop-list">
-        {selectedCrops.length > 0 ? (
-          selectedCrops.map((item) => {
-            const itemId =
-              item?.cropId || item?.id;
-
-            const itemCrop =
-              getCropById(itemId) ||
-              item?.crop ||
-              item;
-
-            const isActive =
-              String(itemId) ===
-              String(cropId);
-
-            return (
-              <button
-                type="button"
-                key={itemId}
-                className={`analytics-crop-chip ${
-                  isActive ? "active" : ""
-                }`}
-                onClick={() =>
-                  selectActiveCrop?.(itemId)
-                }
-              >
-                {itemCrop?.images?.[0] ||
-                itemCrop?.image ? (
-                  <img
-                    src={
-                      itemCrop.images?.[0] ||
-                      itemCrop.image
-                    }
-                    alt={itemCrop?.name}
-                  />
-                ) : (
-                  <span className="analytics-crop-chip-icon">
-                    <i className="bi bi-leaf" />
-                  </span>
-                )}
-
-                <span>
-                  {itemCrop?.name ||
-                    item?.cropName ||
-                    "Crop"}
-                </span>
-              </button>
-            );
-          })
-        ) : (
-          <span className="analytics-no-crops">
-            No crops selected
-          </span>
-        )}
-      </div>
+      <SelectedCrops
+        crops={selectedCrops}
+        activeCropId={activeCropId}
+        onSelect={selectActiveCrop}
+      />
     </div>
   );
 

@@ -1,5 +1,7 @@
 // client/src/utils/cropRequirementChecker.js
 
+import { parseRequirementRange } from "./requirementRange";
+
 /*
  * HydroGrow Crop Requirement Checker
  *
@@ -27,28 +29,7 @@
 // --------------------------------------------------
 
 export function parseRange(range) {
-  if (!range) {
-    return null;
-  }
-
-  const cleaned = String(range)
-    .replace(/[–—]/g, "-")
-    .replace(/[^\d.+-]/g, " ")
-    .trim();
-
-  const numbers = cleaned
-    .split(/\s+/)
-    .map(Number)
-    .filter((value) => Number.isFinite(value));
-
-  if (numbers.length < 2) {
-    return null;
-  }
-
-  return {
-    min: numbers[0],
-    max: numbers[1],
-  };
+  return parseRequirementRange(range);
 }
 
 // --------------------------------------------------

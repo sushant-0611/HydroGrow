@@ -3,7 +3,7 @@ const ApiError = require("../utils/ApiError");
 const Crop = require("../models/Crop");
 const UserCrop = require("../models/UserCrop");
 const GrowthRecord = require("../models/GrowthRecord");
-const thresholdService = require("../services/thresholdService");
+const growthService = require("../services/growthService");
 
 const formatKnowledgeCrop = (crop) => ({
   ...(crop.profile && typeof crop.profile === "object" ? crop.profile : {}),
@@ -73,48 +73,12 @@ const getCrop = asyncHandler(async (req, res) => {
 // MY FARM
 // ---------------------------------------------------
 
-const STAGE_THRESHOLDS = [
-  { upTo: 0.15, stage: "Seed / Germination" },
-  { upTo: 0.5, stage: "Vegetative Growth" },
-  { upTo: 0.8, stage: "Flowering / Fruiting" },
-  { upTo: 1.01, stage: "Maturity / Harvest" },
-];
-
-const computeGrowth = (plantingDate, growthCycle, harvestStart) => {
-  const totalDays =
-    thresholdService.parseRange(growthCycle)?.max ||
-    thresholdService.parseRange(growthCycle)?.min ||
-    45;
-
-  const harvestDays =
-    thresholdService.parseRange(harvestStart)?.min ||
-    thresholdService.parseRange(harvestStart)?.max ||
-    Math.max(Math.round(totalDays * 0.7), 1);
-
-  const start = plantingDate ? new Date(`${plantingDate}T00:00:00`) : new Date();
-
-  const elapsedMs = Date.now() - start.getTime();
-
-  const currentDay = Math.max(Math.floor(elapsedMs / 86400000) + 1, 1);
-
-  const ratio = currentDay / totalDays;
-
-  const stage =
-    STAGE_THRESHOLDS.find((item) => ratio < item.upTo)?.stage ||
-    "Maturity / Harvest";
-
-  return {
-    currentDay,
-
-    currentStage: stage,
-
-    estimatedDaysRemaining: Math.max(totalDays - currentDay, 0),
-
-    harvestReady: currentDay >= harvestDays,
-
-    lastUpdated: new Date(),
-  };
-};
+const computeGrowth = (plantingDate, growthCycle, harvestStart) =>
+  growthService.buildCropGrowth({
+    plantingDate,
+    growthCycle,
+    harvestStart,
+  });
 
 // ---------------------------------------------------
 // GROWTH VERIFICATIONS (LATEST PER FARM CROP)
@@ -210,9 +174,27 @@ const formatFarmCrop = (userCrop, growthVerification = null) => ({
   automation: userCrop.automation || {},
 
   growth: {
-    ...(userCrop.growth ? userCrop.growth.toObject() : {}),
+    ...growthService.buildCropGrowth({
+      plantingDate: userCrop.plantingDate,
 
-    verification: formatGrowthVerification(growthVerification),
+      growthCycle: userCrop.growthCycle,
+
+      harvestStart: userCrop.harvestStart,
+
+      cropKey: userCrop.cropKey,
+
+      verification: growthService.supportsPhotoVerification(
+        userCrop.cropKey
+      )
+        ? growthVerification
+        : null,
+    }),
+
+    verification: growthService.supportsPhotoVerification(
+      userCrop.cropKey
+    )
+      ? formatGrowthVerification(growthVerification)
+      : null,
   },
 
   alerts: userCrop.alertSummary || {},

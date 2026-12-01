@@ -14,6 +14,11 @@ import {
 import useSensor from "../../hooks/useSensor";
 import { useCrop } from "../../context/CropContext";
 import { getCropById } from "../../data/cropData";
+import SelectedCrops from "../../components/SelectedCrops";
+import {
+  checkCropRequirements,
+  getOverallCropStatus,
+} from "../../utils/cropRequirementChecker";
 
 import "../../assets/styles/sensor-history.css";
 
@@ -494,6 +499,24 @@ function SensorHistory() {
           item?.device?._id ||
           null;
 
+        let status = normalizeStatus(
+          item?.status ||
+            item?.systemStatus ||
+            item?.overallStatus
+        );
+
+        if (
+          status === "unknown" &&
+          activeCropRecord
+        ) {
+          status = getOverallCropStatus(
+            checkCropRequirements(
+              activeCropRecord,
+              data
+            )
+          ).status;
+        }
+
         return {
           id:
             item?.id ||
@@ -504,11 +527,7 @@ function SensorHistory() {
 
           data,
 
-          status: normalizeStatus(
-            item?.status ||
-              item?.systemStatus ||
-              item?.overallStatus
-          ),
+          status: normalizeStatus(status),
 
           cropId: itemCropId,
 
@@ -546,10 +565,10 @@ function SensorHistory() {
         }
 
         /*
-         * Older/local records without cropId are
-         * retained only for compatibility.
+         * Records without a cropId cannot be attributed
+         * to the active crop, so they are hidden.
          */
-        return true;
+        return false;
       })
       .sort(
         (a, b) =>
@@ -973,67 +992,11 @@ function SensorHistory() {
           </div>
         </div>
 
-        <div className="sensor-history-crop-row">
-          {selectedCrops.map(
-            (farmCrop) => {
-              const cropId =
-                farmCrop.cropId ||
-                farmCrop.id;
-
-              const crop =
-                getCropById(
-                  cropId
-                );
-
-              const isActive =
-                String(
-                  activeCropId
-                ) ===
-                String(cropId);
-
-              return (
-                <button
-                  type="button"
-                  key={cropId}
-                  className={`sensor-history-crop-chip ${
-                    isActive
-                      ? "active"
-                      : ""
-                  }`}
-                  onClick={() =>
-                    selectActiveCrop(
-                      cropId
-                    )
-                  }
-                >
-                  <img
-                    src={
-                      crop?.images?.[0] ||
-                      crop?.image ||
-                      farmCrop?.image ||
-                      "/images/crops/Lettuce1.jpg"
-                    }
-                    alt={
-                      crop?.name ||
-                      farmCrop?.cropName ||
-                      "Crop"
-                    }
-                  />
-
-                  <span>
-                    {crop?.name ||
-                      farmCrop?.cropName ||
-                      "Crop"}
-                  </span>
-
-                  {isActive && (
-                    <i className="bi bi-check-circle-fill"></i>
-                  )}
-                </button>
-              );
-            }
-          )}
-        </div>
+        <SelectedCrops
+          crops={selectedCrops}
+          activeCropId={activeCropId}
+          onSelect={selectActiveCrop}
+        />
 
         <div className="sensor-history-active-crop">
           <div className="sensor-history-active-crop-image">

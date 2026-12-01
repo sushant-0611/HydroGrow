@@ -680,6 +680,19 @@
   color: var(--hg-muted);
 }
 
+.warning-text {
+  color: #b26a00;
+}
+
+.critical-text {
+  color: #c0392b;
+}
+
+.my-farm-crop-growth {
+  color: var(--hg-primary-deep) !important;
+  font-weight: 600;
+}
+
 .condition-note,
 .device-note,
 .farm-settings-note {

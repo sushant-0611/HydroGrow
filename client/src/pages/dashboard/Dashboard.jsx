@@ -5,6 +5,7 @@ import useSensor from "../../hooks/useSensor";
 import { useCrop } from "../../context/CropContext";
 import { getCropById } from "../../data/cropData";
 import { getDeviceUrl } from "../../services/simulatorService";
+import SelectedCrops from "../../components/SelectedCrops";
 
 import {
   checkCropRequirements,
@@ -15,8 +16,92 @@ import {
 
 import "../../assets/styles/dashboard.css";
 
+/* Crops with a trained photo classifier. Their stage comes
+   from the device's image verification instead of the
+   planting-date schedule. */
+
+const PHOTO_VERIFIED_CROPS = ["HG012", "HG014"];
+
+const VERIFIED_STAGES = {
+  1: {
+    key: "seedling",
+    label: "Seedling",
+    icon: "bi-flower1",
+    description:
+      "Photo-verified: young seedlings are establishing their first leaves.",
+  },
+  2: {
+    key: "vegetative",
+    label: "Vegetative",
+    icon: "bi-tree",
+    description:
+      "Photo-verified: the plant is actively developing leaves, roots and structure.",
+  },
+  3: {
+    key: "flowering",
+    label: "Flowering",
+    icon: "bi-flower2",
+    description:
+      "Photo-verified: the crop is entering its reproductive growth stage.",
+  },
+  4: {
+    key: "fruiting",
+    label: "Fruiting",
+    icon: "bi-apple",
+    description:
+      "Photo-verified: flowers have developed into harvestable fruit.",
+  },
+  5: {
+    key: "harvest",
+    label: "Harvest Ready",
+    icon: "bi-basket3",
+    description:
+      "Photo-verified: the crop is maturing and approaching harvest.",
+  },
+};
+
+/* Schedule stages mirror the server growth service so the
+   dashboard shows the same stage name as My Farm. */
+const SCHEDULE_STAGES = {
+  1: {
+    key: "seedling",
+    label: "Seedling",
+    icon: "bi-flower1",
+    description:
+      "Young seedlings are establishing their first leaves.",
+  },
+  2: {
+    key: "vegetative",
+    label: "Vegetative",
+    icon: "bi-tree",
+    description:
+      "The plant is actively developing leaves, roots and structure.",
+  },
+  3: {
+    key: "flowering",
+    label: "Flowering",
+    icon: "bi-flower2",
+    description:
+      "The crop is entering its reproductive growth stage.",
+  },
+  4: {
+    key: "fruiting",
+    label: "Fruiting",
+    icon: "bi-apple",
+    description:
+      "Flowers have developed into harvestable crop output.",
+  },
+  5: {
+    key: "harvest",
+    label: "Harvest Ready",
+    icon: "bi-basket3",
+    description:
+      "The crop has matured and is ready for harvest.",
+  },
+};
+
 function Dashboard() {
-  const { sensorData, history, deviceConnected, deviceInfo, deviceSource: liveDeviceSource } =
+  const { sensorData, history, deviceConnected, deviceInfo, deviceSource: liveDeviceSource, growthData } =
     useSensor();
 
   const {
@@ -117,6 +202,32 @@ function Dashboard() {
   }, [activeCrop]);
 
   // =====================================================
+  // PHOTO-VERIFIED STAGE (TOMATO / CAPSICUM)
+  // =====================================================
+
+  const verifiedStage = useMemo(() => {
+    if (!PHOTO_VERIFIED_CROPS.includes(activeCrop?.cropId)) {
+      return null;
+    }
+
+    const serverStage =
+      activeCrop?.growth?.verification?.stage;
+
+    if (serverStage) {
+      return Number(serverStage);
+    }
+
+    if (
+      growthData?.stage &&
+      growthData.cropId === activeCrop?.cropId
+    ) {
+      return Number(growthData.stage);
+    }
+
+    return null;
+  }, [activeCrop, growthData]);
+
+  // =====================================================
   // GROWTH STAGE
   // =====================================================
 
@@ -129,6 +240,22 @@ function Dashboard() {
         description:
           "Select a crop to begin tracking growth.",
       };
+    }
+
+    if (verifiedStage && VERIFIED_STAGES[verifiedStage]) {
+      return VERIFIED_STAGES[verifiedStage];
+    }
+
+    /* The server already computed the crop's stage from
+       its own planting date and cycle — use it so every
+       page agrees. */
+
+    const serverStage = Number(
+      activeCrop?.growth?.stageIndex
+    );
+
+    if (SCHEDULE_STAGES[serverStage]) {
+      return SCHEDULE_STAGES[serverStage];
     }
 
     const cycle = parseGrowthCycle(
@@ -199,7 +326,7 @@ function Dashboard() {
       description:
         "The crop is approaching or within its expected harvest period.",
     };
-  }, [crop, cropDay]);
+  }, [crop, cropDay, verifiedStage]);
 
   // =====================================================
   // EXPECTED HARVEST
@@ -503,64 +630,11 @@ function Dashboard() {
         </Link>
       </div>
 
-      <div className="dashboard-crop-selector">
-
-        {selectedCrops.map((farmCrop) => {
-          const cropData = getCropById(
-            farmCrop.cropId
-          );
-
-          if (!cropData) {
-            return null;
-          }
-
-          const isActive =
-            farmCrop.id === activeCropId;
-
-          return (
-            <button
-              type="button"
-              key={farmCrop.id}
-              className={`dashboard-crop-selector-item ${
-                isActive ? "active" : ""
-              }`}
-              onClick={() =>
-                selectActiveCrop(farmCrop.id)
-              }
-            >
-              <img
-                src={cropData.images?.[0]}
-                alt={cropData.name}
-              />
-
-              <span>
-                <strong>
-                  {cropData.name}
-                </strong>
-
-                <small>
-                  {farmCrop.plantCount || 0} plants
-                </small>
-              </span>
-
-              {isActive && (
-                <i className="bi bi-check-circle-fill" />
-              )}
-            </button>
-          );
-        })}
-
-        <Link
-          to="/crop-management"
-          className="dashboard-add-crop-button"
-        >
-          <i className="bi bi-plus" />
-
-          <span>
-            Add Crop
-          </span>
-        </Link>
-      </div>
+      <SelectedCrops
+        crops={selectedCrops}
+        activeCropId={activeCropId}
+        onSelect={selectActiveCrop}
+      />
 
       {/* =================================================
           ACTIVE CROP HERO
@@ -945,7 +1019,10 @@ function Dashboard() {
           <div className="dashboard-growth-details">
 
             <span className="dashboard-growth-stage-label">
-              CURRENT STAGE
+              CURRENT STAGE ·{" "}
+              {verifiedStage
+                ? "PHOTO VERIFIED"
+                : "PLANTING DATE"}
             </span>
 
             <div className="dashboard-growth-stage">

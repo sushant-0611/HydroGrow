@@ -6,6 +6,7 @@ import { useCrop } from "../../context/CropContext";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 import { getCropById } from "../../data/cropData";
+import SelectedCrops from "../../components/SelectedCrops";
 
 import "../../assets/styles/alerts.css";
 
@@ -355,6 +356,7 @@ function mapApiAlert(alert, crop) {
   return {
     key: alert._id,
     isApi: true,
+    isResolved: Boolean(alert.isResolved),
     label: alert.title,
     severity: getApiAlertSeverity(alert),
     sensorLabel:
@@ -473,10 +475,23 @@ function Alerts() {
       return null;
     }
 
-    return apiAlerts.map((alert) =>
-      mapApiAlert(alert, activeCropData)
-    );
-  }, [apiAlerts, activeCropData]);
+    /* Alerts are raised per farm crop, so only the
+       active crop's alerts are shown. */
+
+    if (!activeCrop?.id) {
+      return [];
+    }
+
+    return apiAlerts
+      .filter(
+        (alert) =>
+          String(alert.cropId) ===
+          String(activeCrop.id)
+      )
+      .map((alert) =>
+        mapApiAlert(alert, activeCropData)
+      );
+  }, [apiAlerts, activeCrop, activeCropData]);
 
   const activeAlerts = useMemo(() => {
     if (realAlerts) {
@@ -632,62 +647,11 @@ function Alerts() {
         </div>
 
         {selectedCrops?.length > 0 ? (
-          <div className="alerts-crop-selector">
-
-            {selectedCrops.map((farmCrop) => {
-              const crop =
-                getCropById(
-                  farmCrop.cropId ||
-                  farmCrop.id
-                ) || farmCrop;
-
-              const cropId =
-                farmCrop.cropId ||
-                farmCrop.id;
-
-              const isActive =
-                activeCropId === cropId ||
-                activeCrop?.cropId === cropId ||
-                activeCrop?.id === cropId;
-
-              return (
-                <button
-                  type="button"
-                  key={cropId}
-                  className={`alerts-crop-chip ${
-                    isActive ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    selectActiveCrop(cropId)
-                  }
-                >
-                  <span className="alerts-crop-chip-image">
-                    {crop?.images?.[0] ||
-                    crop?.image ? (
-                      <img
-                        src={
-                          crop?.images?.[0] ||
-                          crop?.image
-                        }
-                        alt={crop?.name}
-                      />
-                    ) : (
-                      <i className="bi bi-flower1"></i>
-                    )}
-                  </span>
-
-                  <span>
-                    {crop?.name || "Crop"}
-                  </span>
-
-                  {isActive && (
-                    <i className="bi bi-check-circle-fill"></i>
-                  )}
-                </button>
-              );
-            })}
-
-          </div>
+          <SelectedCrops
+            crops={selectedCrops}
+            activeCropId={activeCropId}
+            onSelect={selectActiveCrop}
+          />
         ) : (
           <div className="alerts-no-crop">
             <div className="alerts-no-crop-icon">

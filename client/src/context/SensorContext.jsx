@@ -1,8 +1,21 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
-import { getDeviceReadings, sendDeviceControl } from "../services/simulatorService";
+import {
+  DEVICE_ID,
+  getDeviceReadings,
+  sendDeviceControl,
+} from "../services/simulatorService";
 
 import api from "../services/api";
+
+import { useCrop } from "./CropContext";
 
 const SensorContext = createContext(null);
 
@@ -31,15 +44,15 @@ const BASELINE_INTERVAL_MS = 30 * 60 * 1000;
    ========================================================= */
 
 const DEFAULT_SENSOR_DATA = {
-  ph: 6.2,
-  ec: 1.8,
-  temperature: 25,
+  ph: 6.1,
+  ec: 1.4,
+  temperature: 22,
   humidity: 65,
   moisture: 72,
   nitrogen: 120,
   phosphorus: 50,
   potassium: 180,
-  ppfd: 450,
+  ppfd: 200,
 };
 
 const PRESETS = {
@@ -54,7 +67,7 @@ const PRESETS = {
     nitrogen: 165,
     phosphorus: 25,
     potassium: 230,
-    ppfd: 280,
+    ppfd: 320,
   },
 
   critical: {
@@ -66,7 +79,7 @@ const PRESETS = {
     nitrogen: 220,
     phosphorus: 15,
     potassium: 300,
-    ppfd: 150,
+    ppfd: 450,
   },
 };
 
@@ -241,6 +254,12 @@ function analyzeSensors(data) {
    ========================================================= */
 
 export function SensorProvider({ children }) {
+  const { activeCrop } = useCrop();
+
+  const activeCropRef = useRef(activeCrop);
+
+  activeCropRef.current = activeCrop;
+
   const [sensorData, setSensorData] = useState(() => {
     return readStoredJson(SENSOR_STORAGE_KEY) || DEFAULT_SENSOR_DATA;
   });
@@ -256,6 +275,14 @@ export function SensorProvider({ children }) {
   });
 
   const [lastUpdated, setLastUpdated] = useState(new Date());
+
+  /* Per-crop history fetched from the backend so the
+     history and analytics pages show the active crop's
+     own readings, not just the shared device stream. */
+  const [serverHistory, setServerHistory] = useState([]);
+
+  const activeCropKey =
+    activeCrop?.cropId || activeCrop?.id || null;
 
   const [deviceConnected, setDeviceConnected] = useState(false);
 
@@ -361,6 +388,17 @@ export function SensorProvider({ children }) {
               sensors: data.sensors,
             };
 
+            // Evaluate readings against the crop the
+            // grower is currently viewing.
+
+            const activeCropKey =
+              activeCropRef.current?.cropId ||
+              activeCropRef.current?.id;
+
+            if (activeCropKey) {
+              reading.cropKey = activeCropKey;
+            }
+
             // Attach growth only when the device has a
             // photo-verified stage for the active crop.
 
@@ -410,6 +448,78 @@ export function SensorProvider({ children }) {
   }, []);
 
   /* -------------------------------------------------------
+     PER-CROP BACKEND HISTORY (active crop)
+     ------------------------------------------------------- */
+
+  useEffect(() => {
+    if (!activeCropKey) {
+      setServerHistory([]);
+      return;
+    }
+
+    let cancelled = false;
+
+    setServerHistory([]);
+
+    const load = async () => {
+      try {
+        const data = await api.get(
+          `/sensors/history?deviceId=${encodeURIComponent(
+            DEVICE_ID
+          )}&hours=168&limit=400&cropKey=${encodeURIComponent(
+            activeCropKey
+          )}`,
+          { auth: true }
+        );
+
+        if (cancelled) {
+          return;
+        }
+
+        const points = (data.readings || [])
+          .map((reading) => {
+            const timestamp =
+              reading?.timestamp || reading?.createdAt;
+
+            if (!timestamp) {
+              return null;
+            }
+
+            const date = new Date(timestamp);
+
+            return {
+              id: reading._id,
+              time: date.toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+              timestamp,
+              cropId: activeCropKey,
+              status: reading.status,
+              source: "BACKEND",
+              ...(reading.sensors || {}),
+            };
+          })
+          .filter(Boolean);
+
+        setServerHistory(points);
+      } catch {
+        // backend offline — keep the local device stream
+      }
+    };
+
+    load();
+
+    const timer = setInterval(load, 60000);
+
+    return () => {
+      cancelled = true;
+
+      clearInterval(timer);
+    };
+  }, [activeCropKey]);
+
+  /* -------------------------------------------------------
      LOCAL DRIFT FALLBACK (unit unreachable)
      ------------------------------------------------------- */
 
@@ -436,7 +546,11 @@ export function SensorProvider({ children }) {
   useEffect(() => {
     const timer = setInterval(() => {
       setHistory((previous) => {
-        const point = buildHistoryPoint(sensorDataRef.current);
+        const point = {
+          ...buildHistoryPoint(sensorDataRef.current),
+
+          cropId: activeCropRef.current?.cropId || null,
+        };
 
         return [...previous, point].slice(-HISTORY_LIMIT);
       });
@@ -446,6 +560,38 @@ export function SensorProvider({ children }) {
       clearInterval(timer);
     };
   }, []);
+
+  /* -------------------------------------------------------
+     VISIBLE HISTORY (backend crop history + live stream)
+     ------------------------------------------------------- */
+
+  const visibleHistory = useMemo(() => {
+    if (serverHistory.length === 0) {
+      return history;
+    }
+
+    const serverTimes = serverHistory
+      .map((point) =>
+        new Date(point.timestamp).getTime()
+      )
+      .filter(Number.isFinite);
+
+    const duplicatesServer = (point) => {
+      const time = new Date(point.timestamp).getTime();
+
+      return serverTimes.some(
+        (serverTime) =>
+          Math.abs(serverTime - time) < 90000
+      );
+    };
+
+    return [
+      ...serverHistory,
+      ...history.filter(
+        (point) => !duplicatesServer(point)
+      ),
+    ];
+  }, [history, serverHistory]);
 
   /* -------------------------------------------------------
      ACTIONS
@@ -497,7 +643,7 @@ export function SensorProvider({ children }) {
     <SensorContext.Provider
       value={{
         sensorData,
-        history,
+        history: visibleHistory,
         sensorStatus,
         overallStatus,
         lastUpdated,

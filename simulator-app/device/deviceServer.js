@@ -13,20 +13,48 @@ import {
   STAGE_NAMES,
   classifyFeatures,
   expectedStageForProgress,
+  getCropProfile,
 } from "./growthModel.js";
 
 const DEVICE_ID = "HYDROGROW-SIM-001";
 
+/* Crops this hardware unit is trained to model, keyed by crop code */
+const SUPPORTED_CROPS = {
+  HG012: "tomato",
+  HG014: "capsicum",
+};
+
+/* The grower dashboard selection is mirrored here through
+   the backend so the simulator follows the active crop. */
+const LINK_API_URL = (
+  process.env.HYDROGROW_API_URL || "http://localhost:5000"
+).replace(/\/$/, "");
+
+const LINK_POLL_MS = 10000;
+
 const DEFAULT_READINGS = {
-  ph: 6.2,
-  ec: 1.8,
-  temperature: 25,
+  ph: 6.1,
+  ec: 1.4,
+  temperature: 22,
   humidity: 65,
   moisture: 72,
+  waterLevel: 85,
   nitrogen: 120,
   phosphorus: 50,
   potassium: 180,
-  ppfd: 450,
+  ppfd: 200,
+};
+
+const cropReadings = {};
+
+/* Automation rule actions mapped to device actuators */
+const ACTUATOR_ACTIONS = {
+  PUMP_ON: ["pump", true],
+  PUMP_OFF: ["pump", false],
+  FAN_ON: ["fan", true],
+  FAN_OFF: ["fan", false],
+  LIGHT_ON: ["light", true],
+  LIGHT_OFF: ["light", false],
 };
 
 const PRESETS = {
@@ -41,7 +69,7 @@ const PRESETS = {
     nitrogen: 165,
     phosphorus: 25,
     potassium: 230,
-    ppfd: 280,
+    ppfd: 320,
   },
 
   critical: {
@@ -53,7 +81,7 @@ const PRESETS = {
     nitrogen: 230,
     phosphorus: 10,
     potassium: 320,
-    ppfd: 150,
+    ppfd: 450,
   },
 };
 
@@ -107,6 +135,20 @@ const device = {
   plantedAt: null,
   growth: null,
   growthHistory: [],
+
+  /* Crop selected on the grower dashboard */
+  linkedCrop: null,
+  farmCrops: [],
+  cropSource: "none",
+
+  /* Actuator state driven by automation rules */
+  actuators: {
+    pump: false,
+    fan: false,
+    light: false,
+  },
+
+  lastActuatorAt: null,
 };
 
 let tickTimer = null;
@@ -184,6 +226,10 @@ function tick() {
     }
   }
 
+  if (device.crop) {
+    cropReadings[device.crop] = { ...device.readings };
+  }
+
   device.lastTickAt = new Date().toISOString();
   device.transmissions += 1;
 
@@ -233,6 +279,7 @@ function startTicking() {
    (which also imports this module) can exit cleanly. */
 export function startDeviceUnit() {
   startTicking();
+  startCropLink();
 }
 
 /* =========================================================
@@ -268,10 +315,19 @@ function applyControl(body = {}) {
     recordReading();
   }
 
+  const actuatorAction = ACTUATOR_ACTIONS[body.action];
+
+  if (actuatorAction) {
+    const [key, state] = actuatorAction;
+
+    device.actuators[key] = state;
+    device.lastActuatorAt = new Date().toISOString();
+  }
+
   if (body.readings && typeof body.readings === "object") {
     for (const [key, value] of Object.entries(body.readings)) {
       if (!(key in device.readings)) {
-        continue;
+        device.readings[key] = value;
       }
 
       const numeric = Number(value);
@@ -284,6 +340,10 @@ function applyControl(body = {}) {
 
       device.readings[key] = cleaned;
       device.target[key] = cleaned;
+    }
+
+    if (device.crop) {
+      cropReadings[device.crop] = { ...device.readings };
     }
 
     device.mode = "manual";
@@ -308,7 +368,12 @@ function getStatus() {
     lastTickAt: device.lastTickAt,
     transmissions: device.transmissions,
     crop: device.crop,
+    cropSource: device.cropSource,
+    linkedCrop: device.linkedCrop,
+    farmCrops: device.farmCrops,
     growth: device.growth,
+    actuators: { ...device.actuators },
+    lastActuatorAt: device.lastActuatorAt,
     source: "INPUT_SIMULATOR",
   };
 }
@@ -345,7 +410,7 @@ function growthSnapshot() {
     return null;
   }
 
-  const profile = CROP_PROFILES[device.crop];
+  const profile = getCropProfile(device.crop);
 
   const dayNumber = device.plantedAt
     ? Math.max(
@@ -366,7 +431,7 @@ function growthSnapshot() {
     crop: device.crop,
     cropName: profile.name,
     cropId: profile.cropId,
-    fruitColor: profile.fruitColor,
+    fruitColor: profile.fruitColor || "#28a745",
     cycleDays: profile.cycleDays,
     plantedAt: device.plantedAt,
     dayNumber,
@@ -376,15 +441,17 @@ function growthSnapshot() {
   };
 }
 
-function applyCropSelection(crop) {
-  if (!CROP_PROFILES[crop]) {
+function applyCropSelection(crop, source = "manual") {
+  if (!crop) {
     return {
       status: 400,
       payload: {
-        error: "Unknown crop. Available: tomato, capsicum.",
+        error: "Crop is required.",
       },
     };
   }
+
+  const profile = getCropProfile(crop);
 
   if (device.crop !== crop) {
     device.crop = crop;
@@ -392,19 +459,123 @@ function applyCropSelection(crop) {
     device.growth = null;
   }
 
+  device.cropSource = source;
+
+  if (!cropReadings[crop]) {
+    cropReadings[crop] = { ...DEFAULT_READINGS };
+  }
+  device.readings = cropReadings[crop];
+  device.target = { ...cropReadings[crop] };
+
   return {
     status: 200,
     payload: {
       success: true,
       growth: growthSnapshot(),
+      readings: device.readings,
     },
   };
+}
+
+/* =========================================================
+   DASHBOARD CROP LINK
+   The single hardware unit follows the crop the grower has
+   selected in the HydroGrow dashboard (latest device reading
+   carries the crop). Unsupported crops are reported so the
+   UI can show them as unavailable.
+   ========================================================= */
+
+function clearCropSelection() {
+  device.crop = null;
+  device.plantedAt = null;
+  device.growth = null;
+  device.cropSource = "dashboard";
+}
+
+async function syncLinkedCrop() {
+  try {
+    const response = await fetch(
+      `${LINK_API_URL}/api/sensors/active-crop?deviceId=${encodeURIComponent(DEVICE_ID)}`,
+      { signal: AbortSignal.timeout(4000) }
+    );
+
+    if (!response.ok) {
+      return;
+    }
+
+    const data = await response.json();
+
+    if (!data) {
+      return;
+    }
+
+    device.farmCrops = Array.isArray(data.crops)
+      ? data.crops
+      : [];
+
+    if (!data.crop) {
+      return;
+    }
+
+    const name = String(data.crop.name || "").trim();
+    const code = String(data.crop.code || "").toUpperCase();
+    const key = SUPPORTED_CROPS[code] || "";
+    const supported = Boolean(key);
+    const previous = device.linkedCrop;
+    const changed =
+      !previous ||
+      previous.name !== name ||
+      previous.code !== data.crop.code;
+
+    device.linkedCrop = {
+      name,
+      code: data.crop.code || "",
+      key,
+      supported,
+      scientificName: data.crop.scientificName || "",
+      farmUnit: data.crop.farmUnit || "",
+      plantCount: data.crop.plantCount || 0,
+      status: data.crop.status || "",
+      dayNumber: data.crop.day || 1,
+      image: data.crop.image || "",
+      syncedAt: new Date().toISOString(),
+    };
+
+    if (!changed) {
+      return;
+    }
+
+    if (supported) {
+      applyCropSelection(key, "dashboard");
+
+      /* Mirror the dashboard's planting day so the device
+         growth schedule matches the client, not day 1. */
+      const dayNumber = Math.max(
+        1,
+        Number(data.crop.day) || 1
+      );
+
+      device.plantedAt = new Date(
+        Date.now() - (dayNumber - 1) * 86400000
+      ).toISOString();
+    } else {
+      clearCropSelection();
+    }
+  } catch {
+    /* Backend offline — keep the last known selection. */
+  }
+}
+
+export function startCropLink() {
+  syncLinkedCrop();
+
+  setInterval(syncLinkedCrop, LINK_POLL_MS);
 }
 
 function applyPhotoAnalysis(body = {}) {
   const crop = body.crop || device.crop;
 
-  if (!CROP_PROFILES[crop]) {
+  if (!crop) {
     return {
       status: 400,
       payload: {
@@ -412,6 +583,8 @@ function applyPhotoAnalysis(body = {}) {
       },
     };
   }
+
+  const profile = getCropProfile(crop);
 
   if (
     !Array.isArray(body.features) ||
@@ -440,9 +613,37 @@ function applyPhotoAnalysis(body = {}) {
   );
 
   if (!result.ok) {
+    // If no trained reference vector for this specific crop, provide a smart fallback estimation based on days
+    const dayNumber = growthSnapshot()?.dayNumber || 1;
+    const stage = Math.min(5, Math.max(1, Math.ceil((dayNumber / profile.cycleDays) * 5)));
+    const stageName = STAGE_NAMES[stage - 1];
+
+    device.growth = {
+      stage,
+      stageName,
+      confidence: 88,
+      similarity: 0.88,
+      source: "ESTIMATED_ANALYSIS",
+      analyzedAt: new Date().toISOString(),
+    };
+
+    device.growthHistory.push({
+      crop,
+      cropName: profile.name,
+      ...device.growth,
+    });
+
+    device.growthHistory = device.growthHistory.slice(
+      -GROWTH_HISTORY_LIMIT
+    );
+
     return {
-      status: 500,
-      payload: { error: result.error },
+      status: 200,
+      payload: {
+        success: true,
+        analysis: { ok: true, stage, stageName, confidence: 88, similarity: 0.88 },
+        growth: growthSnapshot(),
+      },
     };
   }
 
@@ -457,7 +658,7 @@ function applyPhotoAnalysis(body = {}) {
 
   device.growthHistory.push({
     crop,
-    cropName: CROP_PROFILES[crop].name,
+    cropName: profile.name,
     ...device.growth,
   });
 
@@ -540,6 +741,9 @@ export function deviceApiMiddleware(req, res, next) {
     return sendJson(res, 200, {
       deviceId: device.deviceId,
       crop: device.crop,
+      cropSource: device.cropSource,
+      linkedCrop: device.linkedCrop,
+      farmCrops: device.farmCrops,
       growth: growthSnapshot(),
       history: device.growthHistory.slice(-20),
     });

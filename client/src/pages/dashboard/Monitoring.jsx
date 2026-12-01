@@ -12,6 +12,8 @@ import {
 import useSensor from "../../hooks/useSensor";
 import { useCrop } from "../../context/CropContext";
 import { getCropById } from "../../data/cropData";
+import { parseRequirementRange } from "../../utils/requirementRange";
+import SelectedCrops from "../../components/SelectedCrops";
 
 import "../../assets/styles/monitoring.css";
 
@@ -94,42 +96,7 @@ const SENSOR_CONFIG = {
 };
 
 function parseRange(value) {
-  if (value === undefined || value === null || value === "") {
-    return null;
-  }
-
-  if (typeof value === "number") {
-    return {
-      min: value,
-      max: value,
-    };
-  }
-
-  const text = String(value)
-    .replace(/–/g, "-")
-    .replace(/—/g, "-")
-    .replace(/to/gi, "-")
-    .trim();
-
-  const numbers = text.match(/-?\d+(\.\d+)?/g);
-
-  if (!numbers || numbers.length === 0) {
-    return null;
-  }
-
-  const values = numbers.map(Number);
-
-  if (values.length === 1) {
-    return {
-      min: values[0],
-      max: values[0],
-    };
-  }
-
-  return {
-    min: Math.min(values[0], values[1]),
-    max: Math.max(values[0], values[1]),
-  };
+  return parseRequirementRange(value);
 }
 
 function getRequirement(config, crop) {
@@ -557,48 +524,11 @@ function Monitoring() {
             </span>
           </div>
 
-          <div className="monitoring-crop-row">
-            {selectedCrops.map((farmCrop) => {
-              const crop =
-                getCropById(
-                  farmCrop.cropId || farmCrop.id
-                ) || farmCrop;
-
-              const cropId =
-                farmCrop.cropId || farmCrop.id;
-
-              const isActive =
-                String(cropId) === String(activeCropId);
-
-              return (
-                <button
-                  key={cropId}
-                  type="button"
-                  className={`monitoring-crop-chip ${
-                    isActive ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    selectActiveCrop(cropId)
-                  }
-                >
-                  {crop?.images?.[0] && (
-                    <img
-                      src={crop.images[0]}
-                      alt={crop.name}
-                    />
-                  )}
-
-                  <span>
-                    {crop?.name || "Crop"}
-                  </span>
-
-                  {isActive && (
-                    <i className="bi bi-check-circle-fill"></i>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <SelectedCrops
+            crops={selectedCrops}
+            activeCropId={activeCropId}
+            onSelect={selectActiveCrop}
+          />
         </section>
       )}
 

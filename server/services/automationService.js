@@ -113,12 +113,14 @@ const evaluateRulesForReading = async ({ reading, userCrop, userId }) => {
       value: num,
     });
 
-    if (
-      automationEnabled &&
-      rule.action !== "ALERT" &&
-      rule.action.endsWith("_ON")
-    ) {
-      await sendControlToSimulator(rule.action, deviceId);
+    if (automationEnabled && rule.action !== "ALERT") {
+      const delivered = await sendControlToSimulator(rule.action, deviceId);
+
+      if (!delivered) {
+        console.warn(
+          `[automationService] Simulator did not accept ${rule.action} for ${deviceId}.`
+        );
+      }
     }
   }
 
