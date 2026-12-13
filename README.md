@@ -59,6 +59,12 @@ The seed also creates **292 hourly sensor readings** (73 per crop), **6 alerts**
 
 All 33 screenshots live in [`docs/screenshots/`](docs/screenshots/).
 
+## Demo video
+
+[Watch the 87-second walkthrough](docs/demo/HydroGrow-Demo.mp4) — sign in, walk the four crops through their lifecycle stages, then visit Monitoring, Alerts, Analytics, Sensor History, Growth Tracking, Automation, My Farm and the device simulator.
+
+Recorded live against the running backend and simulator with the demo dataset above.
+
 ## Project structure
 
 ```

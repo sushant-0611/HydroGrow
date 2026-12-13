@@ -206,6 +206,61 @@ const userCropSchema = new mongoose.Schema(
         default: "Seed / Germination",
       },
 
+      progressPercent: {
+        type: Number,
+        default: 0,
+      },
+
+      stageIndex: {
+        type: Number,
+        default: 1,
+      },
+
+      stageName: {
+        type: String,
+        default: "",
+      },
+
+      scheduleStage: {
+        type: Number,
+        default: 1,
+      },
+
+      scheduleStageName: {
+        type: String,
+        default: "",
+      },
+
+      expectedStage: {
+        type: Number,
+        default: 1,
+      },
+
+      expectedStageName: {
+        type: String,
+        default: "",
+      },
+
+      source: {
+        type: String,
+        default: "SCHEDULE",
+      },
+
+      confidence: {
+        type: Number,
+        default: null,
+      },
+
+      verifiedAt: {
+        type: Date,
+        default: null,
+      },
+
+      status: {
+        type: String,
+        default: "ON_TRACK",
+      },
+
       estimatedDaysRemaining: {
         type: Number,
         default: 0,
