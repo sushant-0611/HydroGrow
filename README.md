@@ -61,7 +61,8 @@ All 33 screenshots live in [`docs/screenshots/`](docs/screenshots/).
 
 ## Demo video
 
-[Watch the 87-second walkthrough](docs/demo/HydroGrow-Demo.mp4) — sign in, walk the four crops through their lifecycle stages, then visit Monitoring, Alerts, Analytics, Sensor History, Growth Tracking, Automation, My Farm and the device simulator.
+- [Watch the 89-second narrated walkthrough](docs/demo/HydroGrow-Demo.mp4) — English voiceover: sign in, walk the four crops through their lifecycle stages, then visit Monitoring, Alerts, Analytics, Sensor History, Automation, My Farm and the device simulator.
+- [Vertical cut for Reels / Shorts](docs/demo/HydroGrow-Demo-Reels.mp4) — same walkthrough in 1080x1920.
 
 Recorded live against the running backend and simulator with the demo dataset above.
 
